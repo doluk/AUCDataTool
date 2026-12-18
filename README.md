@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 ./build/app/AUCDataTool path/to/run/         # files or folders
 ```
 
-With [vcpkg](https://vcpkg.io), Qt is installed from the `vcpkg.json` manifest when CMake
+With [vcpkg](https://vcpkg.io), Qt 6.12 is installed from the `vcpkg.json` manifest when CMake
 configures: set `VCPKG_ROOT` (the toolchain file is then picked up automatically) or pass
 `-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`. The first configure
 builds Qt and takes a while; the packages land in `build/vcpkg_installed`. A build tree that

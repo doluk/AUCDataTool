@@ -64,7 +64,14 @@ if(AUC_HAVE_GRAPHS)
     list(APPEND auc_qml_dependencies QtGraphs)
 endif()
 
+# Qt 6.12 generates a qt.conf next to the executable; it would replace the one written below
+# for the Qt deployed into the build directory (Windows with vcpkg).
+set(_auc_qml_module_options "")
+if(WIN32 AND DEFINED VCPKG_INSTALLED_DIR AND Qt6_VERSION VERSION_GREATER_EQUAL 6.12)
+    list(APPEND _auc_qml_module_options NO_GENERATE_QTCONF)
+endif()
 qt_add_qml_module(aucdatatool
+    ${_auc_qml_module_options}
     URI Auc.DataTool
     VERSION 1.0
     QML_FILES ${auc_qml_files}

@@ -89,14 +89,15 @@ ApplicationWindow {
     readonly property bool landscapePhone: compact && width > height
     onCompactChanged: { channelDrawer.close(); optionsDrawer.close() }
 
-    // Radius window of the RI/TI means as draggable lines (scan plot and TI-mean plot).
+    // Radius window of the RI/TI means as draggable lines (scan plot and TI-mean plot). The
+    // limits may be in either order, so the lines can be dragged past each other.
     readonly property var meanWindowMarkers: {
         if (!(ctrl.removeRiMean || ctrl.removeTiMean || ctrl.showRiMean || ctrl.showTiMean)
-                || !(ctrl.meanR2 > ctrl.meanR1))
+                || !(ctrl.meanR1 > 0 && ctrl.meanR2 > 0))
             return []
         return [
-            { value: ctrl.meanR1, color: "#be185d", label: qsTr("mean from"), key: "meanR1" },
-            { value: ctrl.meanR2, color: "#be185d", label: qsTr("mean to"), key: "meanR2" }
+            { value: ctrl.meanR1, color: "#be185d", label: qsTr("mean r₁"), key: "meanR1" },
+            { value: ctrl.meanR2, color: "#be185d", label: qsTr("mean r₂"), key: "meanR2" }
         ]
     }
 

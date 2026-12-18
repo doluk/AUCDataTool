@@ -447,7 +447,7 @@ void AppController::setCurrentIndex(int i)
         if (outside(m_optOffsetR2)) m_optOffsetR2 = r1 - 0.01 * (r1 - r0), changed = true;
         if (outside(m_optIntR1)) m_optIntR1 = r0 + 0.3 * (r1 - r0), changed = true;
         if (outside(m_optIntR2)) m_optIntR2 = r0 + 0.9 * (r1 - r0), changed = true;
-        if (outside(m_optMeanR1) || outside(m_optMeanR2) || m_optMeanR2 <= m_optMeanR1)
+        if (outside(m_optMeanR1) || outside(m_optMeanR2) || m_optMeanR1 == m_optMeanR2)
             m_optMeanR1 = r0, m_optMeanR2 = r1, changed = true;
         if (outside(m_optSpecR)) m_optSpecR = r0 + 0.6 * (r1 - r0), changed = true;
         if (m_optFirst >= int(c->scans.size())) m_optFirst = 0, changed = true;
@@ -908,7 +908,8 @@ AppController::Result AppController::runProcessing(Job job)
         if (o.offsetMode == ProcessingOptions::OffsetPoint) corr << tr("offset at %1 cm").arg(o.offsetR1);
         if (o.offsetMode == ProcessingOptions::OffsetRegion) corr << tr("baseline %1–%2 cm").arg(o.offsetR1).arg(o.offsetR2);
         if (res.fringe.value(QStringLiteral("valid")).toBool()) corr << tr("fringe jumps removed");
-        if (o.meanR2 > o.meanR1) corr << tr("mean window %1–%2 cm").arg(o.meanR1).arg(o.meanR2);
+        if (o.meanR1 != o.meanR2)
+            corr << tr("mean window %1–%2 cm").arg(std::min(o.meanR1, o.meanR2)).arg(std::max(o.meanR1, o.meanR2));
         corr << (o.removeRiMean ? tr("RI mean subtracted") : tr("RI mean not subtracted"));
         corr << (o.removeTiMean ? tr("TI mean subtracted") : tr("TI mean not subtracted"));
         md->corrections = corr.join(QStringLiteral("; "));

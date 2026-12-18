@@ -73,7 +73,7 @@ struct ProcessingOptions {
     bool removeTiMean = false;      ///< subtract the mean of each radius point over all scans
     bool showRiMean = false;
     bool showTiMean = false;
-    double meanR1 = 0.0, meanR2 = 0.0;  ///< radius window of the means; r2 <= r1 = whole scan
+    double meanR1 = 0.0, meanR2 = 0.0;  ///< radius window of the means, either order; equal = whole scan
     Colormap::Kind colormap = Colormap::Viridis;
     bool applyTi = true, applyRi = true;
     bool spectrum = false;          ///< also compute spectra at a radius
