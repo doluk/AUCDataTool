@@ -501,6 +501,61 @@ FringeAlignment analyzeFringeAlignment(const Dataset& d, const FringeJumpParams&
     return out;
 }
 
+MeanProfiles meanProfiles(const Dataset& d, double r1, double r2)
+{
+    MeanProfiles m;
+    const bool windowed = std::isfinite(r1) && std::isfinite(r2) && r1 != r2;
+    const double lo = windowed ? std::min(r1, r2) : 0.0, hi = windowed ? std::max(r1, r2) : 0.0;
+    if (windowed) m.r1 = lo, m.r2 = hi;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::size_t ns = d.scans.size(), np = d.radius.size();
+    m.ri.assign(ns, nan);
+    m.ti.assign(np, nan);
+    std::vector<double> tiSum(np, 0.0);
+    std::vector<std::size_t> tiN(np, 0);
+    double gSum = 0.0;
+    std::size_t gN = 0;
+    for (std::size_t i = 0; i < ns; ++i) {
+        const auto& v = d.scans[i].values;
+        const std::size_t n = std::min(v.size(), np);
+        double s = 0.0;
+        std::size_t k = 0;
+        for (std::size_t j = 0; j < n; ++j) {
+            const double x = v[j];
+            if (!std::isfinite(x)) continue;
+            if (windowed && (d.radius[j] < lo || d.radius[j] > hi)) continue;
+            s += x;
+            ++k;
+            tiSum[j] += x;
+            ++tiN[j];
+        }
+        if (k) m.ri[i] = s / double(k);
+        gSum += s;
+        gN += k;
+    }
+    for (std::size_t j = 0; j < np; ++j)
+        if (tiN[j]) m.ti[j] = tiSum[j] / double(tiN[j]);
+    if (gN) m.grand = gSum / double(gN);
+    return m;
+}
+
+void subtractMeans(Dataset& d, const MeanProfiles& m, bool ri, bool ti)
+{
+    if (!ri && !ti) return;
+    for (std::size_t i = 0; i < d.scans.size(); ++i) {
+        const bool haveRi = ri && i < m.ri.size() && std::isfinite(m.ri[i]);
+        auto& v = d.scans[i].values;
+        for (std::size_t j = 0; j < v.size(); ++j) {
+            const bool haveTi = ti && j < m.ti.size() && std::isfinite(m.ti[j]);
+            double corr = 0.0;
+            if (haveRi) corr += m.ri[i];
+            if (haveTi) corr += m.ti[j];
+            if (haveRi && haveTi && std::isfinite(m.grand)) corr -= m.grand;
+            if (haveRi || haveTi) v[j] = float(double(v[j]) - corr);
+        }
+    }
+}
+
 std::vector<std::size_t> selectScans(std::size_t scanCount, std::size_t first, std::size_t last,
                                      std::size_t everyNth)
 {

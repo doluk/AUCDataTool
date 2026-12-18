@@ -23,6 +23,7 @@ Targets Windows, macOS, Linux and Android (Qt Quick UI).
 | Scan range / every n-th, reverse, spike filter, offset (point, baseline region) | done |
 | Radial integration (∫A dr, ∫A·r dr) + integral-vs-time plot | done |
 | TI/RI noise: load UltraScan noise XML or plain text | done |
+| RI/TI mean (per scan / per radius point) over a draggable radius range: subtract, plot, export as CSV | done |
 | Live mode: follow a folder while the run is acquiring (new scans, new cells) | done |
 | Spectra: all scans against λ at a radius (draggable), with absorbance/dark current | done |
 | Run conditions: speed, temperature, ω²t per scan against time, ω²t line fit | done |
@@ -221,7 +222,8 @@ LabVIEW viewer recoloured and redrew every plot through separate property-node c
 
 **Processing** runs on a worker thread (`QtConcurrent`) — including the file reads of a
 slice; option changes during a run are coalesced. Order: wavelength slice → dark current
-→ absorbance → noise → scan selection → reverse → spike filter → offset → integration;
+→ absorbance → noise → scan selection → reverse → spike filter → offset → fringe jumps
+→ mean removal → integration;
 spectra and the surface are computed in the same pass when shown.
 
 ## Algorithms recovered from the LabVIEW program

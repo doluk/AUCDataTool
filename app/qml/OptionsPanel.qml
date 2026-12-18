@@ -504,6 +504,94 @@ ColumnLayout {
         }
     }
 
+    FileDialog {
+        id: meanDialog
+        property bool ti: false
+        title: ti ? qsTr("Export TI mean") : qsTr("Export RI mean")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "csv"
+        nameFilters: [qsTr("CSV files (*.csv)"), qsTr("All files (*)")]
+        onAccepted: root.controller.exportMeans(ti, selectedFile)
+    }
+
+    OptionSection {
+        title: qsTr("Mean removal")
+        Layout.fillWidth: true
+        contentEnabled: root.hasData
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: qsTr("The RI mean is the mean of each scan over the radius, the TI mean the mean over all selected scans at each radius point. Subtracting both leaves x − RI − TI + grand mean.")
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                font.pixelSize: 11
+                Layout.fillWidth: true
+            }
+            CheckBox {
+                text: qsTr("Subtract RI mean (per scan)")
+                checked: root.controller.removeRiMean
+                onToggled: root.controller.removeRiMean = checked
+            }
+            CheckBox {
+                text: qsTr("Subtract TI mean (per radius)")
+                checked: root.controller.removeTiMean
+                onToggled: root.controller.removeTiMean = checked
+            }
+            CheckBox {
+                text: qsTr("Show RI mean")
+                checked: root.controller.showRiMean
+                onToggled: root.controller.showRiMean = checked
+            }
+            CheckBox {
+                text: qsTr("Show TI mean")
+                checked: root.controller.showTiMean
+                onToggled: root.controller.showTiMean = checked
+            }
+            GridLayout {
+                columns: 2
+                visible: root.controller.removeRiMean || root.controller.removeTiMean
+                         || root.controller.showRiMean || root.controller.showTiMean
+                Layout.fillWidth: true
+                Label { text: qsTr("Mean from r₁ (cm)") }
+                NumberField {
+                    Layout.fillWidth: true
+                    value: root.controller.meanR1
+                    onCommitted: (v) => root.controller.meanR1 = v
+                }
+                Label { text: qsTr("to r₂ (cm)") }
+                NumberField {
+                    Layout.fillWidth: true
+                    value: root.controller.meanR2
+                    onCommitted: (v) => root.controller.meanR2 = v
+                }
+                Button {
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    text: qsTr("Full radius range")
+                    onClicked: {
+                        root.controller.meanR1 = root.controller.radiusMin
+                        root.controller.meanR2 = root.controller.radiusMax
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    text: qsTr("Export RI mean…")
+                    enabled: root.hasData
+                    Layout.fillWidth: true
+                    onClicked: { meanDialog.ti = false; meanDialog.open() }
+                }
+                Button {
+                    text: qsTr("Export TI mean…")
+                    enabled: root.hasData
+                    Layout.fillWidth: true
+                    onClicked: { meanDialog.ti = true; meanDialog.open() }
+                }
+            }
+        }
+    }
+
     OptionSection {
         title: qsTr("Radial integration")
         Layout.fillWidth: true

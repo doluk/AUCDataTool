@@ -374,6 +374,9 @@ void AppController::closeAll()
         m_scanPlot->setCurveStyles({});
     }
     if (m_integralPlot) m_integralPlot->setSeries(nullptr);
+    if (m_riMeanPlot) m_riMeanPlot->setSeries(nullptr);
+    if (m_tiMeanPlot) m_tiMeanPlot->setSeries(nullptr);
+    m_means.reset();
     updateRunPlots();
     updateScanTiming();
     emit channelsChanged();
@@ -444,6 +447,8 @@ void AppController::setCurrentIndex(int i)
         if (outside(m_optOffsetR2)) m_optOffsetR2 = r1 - 0.01 * (r1 - r0), changed = true;
         if (outside(m_optIntR1)) m_optIntR1 = r0 + 0.3 * (r1 - r0), changed = true;
         if (outside(m_optIntR2)) m_optIntR2 = r0 + 0.9 * (r1 - r0), changed = true;
+        if (outside(m_optMeanR1) || outside(m_optMeanR2) || m_optMeanR2 <= m_optMeanR1)
+            m_optMeanR1 = r0, m_optMeanR2 = r1, changed = true;
         if (outside(m_optSpecR)) m_optSpecR = r0 + 0.6 * (r1 - r0), changed = true;
         if (m_optFirst >= int(c->scans.size())) m_optFirst = 0, changed = true;
         if (changed) emit optionsChanged();
@@ -699,6 +704,12 @@ ProcessingOptions AppController::currentOptions() const
     o.intR1 = m_optIntR1;
     o.intR2 = m_optIntR2;
     o.radialWeight = m_optRadialWeight;
+    o.removeRiMean = m_optRemoveRi;
+    o.removeTiMean = m_optRemoveTi;
+    o.showRiMean = m_optShowRi;
+    o.showTiMean = m_optShowTi;
+    o.meanR1 = m_optMeanR1;
+    o.meanR2 = m_optMeanR2;
     o.colormap = Colormap::Kind(std::clamp(m_optColormap, 0, 3));
     o.applyTi = m_optApplyTi;
     o.applyRi = m_optApplyRi;
@@ -875,6 +886,63 @@ AppController::Result AppController::runProcessing(Job job)
             warnings << tr("fringe jumps: the first and last scan do not cross – set the alignment radius");
         }
         res.fringe = f;
+    }
+
+    // Means of the data as they are now; optionally projected out of everything below.
+    {
+        const auc::proc::MeanProfiles mp = auc::proc::meanProfiles(*d, o.meanR1, o.meanR2);
+        auto md = std::make_shared<MeanData>();
+        md->radius.assign(d->radius.begin(), d->radius.end());
+        md->ti = mp.ti;
+        md->ri = mp.ri;
+        for (std::size_t i = 0; i < d->scans.size(); ++i) {
+            md->scanNumber.push_back((i < scanIds.size() ? scanIds[i] : int(i)) + 1);
+            md->seconds.push_back(d->scans[i].seconds);
+            md->omega2t.push_back(d->scans[i].omega2t);
+        }
+        QStringList corr;
+        if (job.opt.applyTi && job.ti) corr << tr("TI noise subtracted");
+        if (job.opt.applyRi && job.ri) corr << tr("RI noise subtracted");
+        if (o.reverse) corr << tr("radius reversed");
+        if (o.removeSpikes) corr << tr("spikes removed");
+        if (o.offsetMode == ProcessingOptions::OffsetPoint) corr << tr("offset at %1 cm").arg(o.offsetR1);
+        if (o.offsetMode == ProcessingOptions::OffsetRegion) corr << tr("baseline %1–%2 cm").arg(o.offsetR1).arg(o.offsetR2);
+        if (res.fringe.value(QStringLiteral("valid")).toBool()) corr << tr("fringe jumps removed");
+        if (o.meanR2 > o.meanR1) corr << tr("mean window %1–%2 cm").arg(o.meanR1).arg(o.meanR2);
+        corr << (o.removeRiMean ? tr("RI mean subtracted") : tr("RI mean not subtracted"));
+        corr << (o.removeTiMean ? tr("TI mean subtracted") : tr("TI mean not subtracted"));
+        md->corrections = corr.join(QStringLiteral("; "));
+        md->valid = !d->scans.empty() && !d->radius.empty();
+        res.means = md;
+        if (o.removeRiMean || o.removeTiMean) auc::proc::subtractMeans(*d, mp, o.removeRiMean, o.removeTiMean);
+
+        if (job.plots && md->valid) {
+            const QColor color(0x1d, 0x4e, 0xd8);
+            if (o.showRiMean) {
+                auto s = std::make_shared<PlotSeries>();
+                std::vector<float> y;
+                for (std::size_t i = 0; i < d->scans.size(); ++i) {
+                    s->x.push_back(float(d->scans[i].seconds / 60.0));
+                    y.push_back(float(mp.ri[i]));
+                }
+                s->y.push_back(std::move(y));
+                s->colors.push_back(color);
+                s->ids.push_back(0);
+                s->labels.push_back(tr("RI mean"));
+                s->computeBounds();
+                res.riMean = s;
+            }
+            if (o.showTiMean) {
+                auto s = std::make_shared<PlotSeries>();
+                s->x.assign(d->radius.begin(), d->radius.end());
+                s->y.emplace_back(mp.ti.begin(), mp.ti.end());
+                s->colors.push_back(color);
+                s->ids.push_back(0);
+                s->labels.push_back(tr("TI mean"));
+                s->computeBounds();
+                res.tiMean = s;
+            }
+        }
     }
 
     res.scanIds = scanIds;
@@ -1249,6 +1317,9 @@ void AppController::onProcessed()
         setStatus(r.error);
         if (m_scanPlot) m_scanPlot->setSeries(nullptr);
         if (m_integralPlot) m_integralPlot->setSeries(nullptr);
+        if (m_riMeanPlot) m_riMeanPlot->setSeries(nullptr);
+        if (m_tiMeanPlot) m_tiMeanPlot->setSeries(nullptr);
+        m_means.reset();
         if (m_spectrumPlot) m_spectrumPlot->setSeries(nullptr);
         m_processed.reset();
         if (m_surface) {
@@ -1261,6 +1332,10 @@ void AppController::onProcessed()
     m_processed = r.processed;
     if (m_scanPlot) m_scanPlot->setSeries(r.scans, r.keepView);
     if (m_integralPlot) m_integralPlot->setSeries(r.integral, false);
+    if (m_riMeanPlot) m_riMeanPlot->setSeries(r.riMean, false);
+    if (m_tiMeanPlot) m_tiMeanPlot->setSeries(r.tiMean, false);
+    m_means = r.means;
+    m_meansInfo = runInfo();
     if (m_spectrumPlot && !r.spectrumDeferred) {
         const QString key = spectrumKey();
         m_spectrumPlot->setSeries(r.spectrum, key == m_lastSpectrumKey && m_spectrumPlot->hasData());
@@ -1968,6 +2043,20 @@ void AppController::setIntegralPlot(ScanPlot* p)
     emit integralPlotChanged();
 }
 
+void AppController::setRiMeanPlot(ScanPlot* p)
+{
+    if (m_riMeanPlot == p) return;
+    m_riMeanPlot = p;
+    emit riMeanPlotChanged();
+}
+
+void AppController::setTiMeanPlot(ScanPlot* p)
+{
+    if (m_tiMeanPlot == p) return;
+    m_tiMeanPlot = p;
+    emit tiMeanPlotChanged();
+}
+
 void AppController::setStatus(const QString& s)
 {
     if (s == m_status) return;
@@ -1998,6 +2087,37 @@ bool AppController::exportCsv(const QUrl& url)
         return false;
     }
     setStatus(tr("Exported %1 scans to %2").arg(d.scanCount()).arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+bool AppController::exportMeans(bool ti, const QUrl& url)
+{
+    if (!m_means || !m_means->valid) return false;
+    const MeanData& m = *m_means;
+    const QString path = toPath(url);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        setStatus(tr("Export failed: %1").arg(f.errorString()));
+        return false;
+    }
+    QTextStream ts(&f);
+    auto num = [](double v) { return std::isfinite(v) ? QString::number(v, 'g', 10) : QString(); };
+    ts << "# " << (ti ? tr("TI mean (mean over all scans per radius point)") : tr("RI mean (mean over the radius points per scan)"))
+       << " · " << m_meansInfo << " · " << yLabel() << " · " << m.corrections << '\n';
+    if (ti) {
+        ts << "radius_cm,ti_mean\n";
+        for (std::size_t j = 0; j < m.radius.size() && j < m.ti.size(); ++j) ts << num(m.radius[j]) << ',' << num(m.ti[j]) << '\n';
+    } else {
+        ts << "scan,time_s,omega2t,ri_mean\n";
+        for (std::size_t i = 0; i < m.ri.size() && i < m.scanNumber.size(); ++i)
+            ts << m.scanNumber[i] << ',' << num(m.seconds[i]) << ',' << (m.omega2t[i] > 0.0 ? num(m.omega2t[i]) : QString()) << ',' << num(m.ri[i]) << '\n';
+    }
+    ts.flush();
+    if (!f.commit()) {
+        setStatus(tr("Export failed: %1").arg(f.errorString()));
+        return false;
+    }
+    setStatus(tr("Exported the %1 mean to %2").arg(ti ? QStringLiteral("TI") : QStringLiteral("RI"), QFileInfo(path).fileName()));
     return true;
 }
 

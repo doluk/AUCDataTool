@@ -4,6 +4,7 @@
 
 #include "auc/Dataset.h"
 
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -164,6 +165,33 @@ double estimateMeniscus(const Dataset& d, double minSpread = 0.05);
 /// and the last point outwards, the first radius at which it stays above 8 × its median
 /// over the column for three points. NaN if the scans stay smooth to the end.
 double estimateCellBottom(const Dataset& d, double from);
+
+// ---------------------------------------------------------------------------------------
+// Mean profiles
+// ---------------------------------------------------------------------------------------
+
+struct MeanProfiles {
+    std::vector<double> ri;  ///< per scan: mean over the radius points (RI mean)
+    std::vector<double> ti;  ///< per radius point: mean over the scans (TI mean)
+    double grand = std::numeric_limits<double>::quiet_NaN();  ///< mean of all finite values (in the window)
+    double r1 = 0.0, r2 = 0.0;  ///< radius window used (r1 < r2); 0/0 = whole scan
+};
+
+/// RI and TI means of `d`; non-finite values are skipped, an entry without any finite value is NaN.
+/// With a radius window [min(r1,r2), max(r1,r2)] (r1 == r2, e.g. 0/0, = whole scan) only the
+/// points inside it count: ri_i is the mean of scan i over the window, ti_j the mean over the
+/// scans for the points inside the window and NaN outside, grand the mean over the window.
+/// Subtracting then removes the per-scan window mean everywhere (RI) and the TI mean only
+/// inside the window.
+MeanProfiles meanProfiles(const Dataset& d, double r1 = 0.0, double r2 = 0.0);
+
+/// Subtracts the means in place: RI only x_ij - ri_i, TI only x_ij - ti_j, both
+/// x_ij - ri_i - ti_j + grand (double centring: the same as removing the RI mean and then
+/// the TI mean of the RI-corrected data). Entries whose mean is NaN are left unchanged by that term.
+/// In the "both" case each term is applied only if finite, and grand only when both ri_i and
+/// ti_j are applied (otherwise the single term is a plain mean subtraction). Terms outside
+/// the range of m.ri / m.ti are skipped.
+void subtractMeans(Dataset& d, const MeanProfiles& m, bool ri, bool ti);
 
 // ---------------------------------------------------------------------------------------
 // Scan selection

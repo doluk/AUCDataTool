@@ -44,6 +44,10 @@ ApplicationWindow {
                 list.push({ label: qsTr("Spectra"), plot: spectrumView.plot })
             if (ctrl.integrate)
                 list.push({ label: qsTr("Radial integral"), plot: integralView.plot })
+            if (ctrl.showRiMean)
+                list.push({ label: qsTr("RI mean"), plot: riMeanView.plot })
+            if (ctrl.showTiMean)
+                list.push({ label: qsTr("TI mean"), plot: tiMeanView.plot })
             return list
         }
         if (viewTabs.currentIndex === 1) {
@@ -85,10 +89,23 @@ ApplicationWindow {
     readonly property bool landscapePhone: compact && width > height
     onCompactChanged: { channelDrawer.close(); optionsDrawer.close() }
 
+    // Radius window of the RI/TI means as draggable lines (scan plot and TI-mean plot).
+    readonly property var meanWindowMarkers: {
+        if (!(ctrl.removeRiMean || ctrl.removeTiMean || ctrl.showRiMean || ctrl.showTiMean)
+                || !(ctrl.meanR2 > ctrl.meanR1))
+            return []
+        return [
+            { value: ctrl.meanR1, color: "#be185d", label: qsTr("mean from"), key: "meanR1" },
+            { value: ctrl.meanR2, color: "#be185d", label: qsTr("mean to"), key: "meanR2" }
+        ]
+    }
+
     AppController {
         id: ctrl
         scanPlot: scanView.plot
         integralPlot: integralView.plot
+        riMeanPlot: riMeanView.plot
+        tiMeanPlot: tiMeanView.plot
         spectrumPlot: spectrumView.plot
         speedPlot: runView.speedPlot
         temperaturePlot: runView.temperaturePlot
@@ -519,6 +536,8 @@ ApplicationWindow {
                         m.push({ value: ctrl.intR1, color: "#1d4ed8", label: qsTr("∫"), key: "intR1" })
                         m.push({ value: ctrl.intR2, color: "#1d4ed8", label: "", key: "intR2" })
                     }
+                    if (win.meanWindowMarkers.length > 0)
+                        m = m.concat(win.meanWindowMarkers)
                     if (ctrl.isInterference && ctrl.fringeJumps) {
                         const set = ctrl.fringeR2 > ctrl.fringeR1
                         const ra = set ? ctrl.fringeR1 : (ctrl.fringeInfo.r1 ?? 0)
@@ -543,6 +562,8 @@ ApplicationWindow {
                     else if (key === "refR2") ctrl.refR2 = value
                     else if (key === "intR1") ctrl.intR1 = value
                     else if (key === "intR2") ctrl.intR2 = value
+                    else if (key === "meanR1") ctrl.meanR1 = value
+                    else if (key === "meanR2") ctrl.meanR2 = value
                     else if (key === "fringeR1" || key === "fringeR2") {
                         // Dragging an automatic limit fixes both at their current positions.
                         const set = ctrl.fringeR2 > ctrl.fringeR1
@@ -606,6 +627,33 @@ ApplicationWindow {
                 xLabel: qsTr("Time (min)")
                 yLabel: ctrl.radialWeight ? qsTr("∫A·r dr (OD·cm²)") : qsTr("∫A dr (OD·cm)")
                 placeholder: qsTr("Radial integral per scan")
+            }
+
+            PlotView {
+                id: riMeanView
+                visible: ctrl.showRiMean
+                onActivated: win.selectedPlot = plot
+                SplitView.preferredHeight: 200
+                SplitView.minimumHeight: 120
+                xLabel: qsTr("Time (min)")
+                yLabel: ctrl.yLabel
+                placeholder: qsTr("RI mean per scan")
+            }
+
+            PlotView {
+                id: tiMeanView
+                visible: ctrl.showTiMean
+                onActivated: win.selectedPlot = plot
+                SplitView.preferredHeight: 200
+                SplitView.minimumHeight: 120
+                xLabel: ctrl.xLabel
+                yLabel: ctrl.yLabel
+                placeholder: qsTr("TI mean per radius point")
+                markers: win.meanWindowMarkers
+                onMarkerMoved: (key, value) => {
+                    if (key === "meanR1") ctrl.meanR1 = value
+                    else if (key === "meanR2") ctrl.meanR2 = value
+                }
             }
         }
 

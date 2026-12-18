@@ -69,6 +69,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.2.3" date="2026-12-18">
+      <description>
+        <p>Mean removal: subtract, plot and export the mean of each scan (RI mean) and the mean over all scans at each radius (TI mean), with an adjustable radius range. Linux: install script for the tarball.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-11-24">
       <description>
         <p>Update notifications with one-click download, file associations for .auc, .mw, .mwrs and Beckman XL scan files, and line and marker styles for every plot.</p>

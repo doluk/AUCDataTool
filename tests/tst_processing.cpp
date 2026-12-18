@@ -387,6 +387,116 @@ private slots:
         QVERIFY(!auc::proc::fitLine(std::vector<double>{1.0, 1.0}, std::vector<double>{1.0, 2.0}).valid);
     }
 
+    void meanProfilesAdditive()
+    {
+        // x_ij = a_i + b_j
+        const std::vector<double> a{1.0, 2.0, 4.0}, b{0.0, 0.5, 1.0, 1.5};
+        Dataset d;
+        d.radius = {6.0, 6.1, 6.2, 6.3};
+        for (double ai : a) {
+            Scan s;
+            for (double bj : b) s.values.push_back(float(ai + bj));
+            d.scans.push_back(s);
+        }
+        const auto m = meanProfiles(d);
+        const double ma = (1.0 + 2.0 + 4.0) / 3.0, mb = 0.75;
+        QCOMPARE(m.ri.size(), std::size_t(3));
+        QCOMPARE(m.ti.size(), std::size_t(4));
+        for (int i = 0; i < 3; ++i) QVERIFY(near(m.ri[i], a[i] + mb));
+        for (int j = 0; j < 4; ++j) QVERIFY(near(m.ti[j], ma + b[j]));
+        QVERIFY(near(m.grand, ma + mb));
+
+        Dataset r = d;
+        subtractMeans(r, m, true, false);
+        for (const auto& s : r.scans) {
+            double sum = 0;
+            for (float v : s.values) sum += v;
+            QVERIFY(near(sum, 0.0, 1e-5));
+        }
+        Dataset t = d;
+        subtractMeans(t, m, false, true);
+        for (int j = 0; j < 4; ++j) {
+            double sum = 0;
+            for (const auto& s : t.scans) sum += s.values[j];
+            QVERIFY(near(sum, 0.0, 1e-5));
+        }
+        Dataset both = d;
+        subtractMeans(both, m, true, true);
+        for (const auto& s : both.scans)
+            for (float v : s.values) QVERIFY(near(v, 0.0, 1e-5));
+        Dataset none = d;
+        subtractMeans(none, m, false, false);
+        QVERIFY(none.scans[1].values == d.scans[1].values);
+    }
+
+    void meanProfilesWindow()
+    {
+        const std::vector<double> a{1.0, 2.0, 4.0}, b{0.0, 0.5, 1.0, 1.5, 2.0};
+        Dataset d;
+        d.radius = {6.0, 6.1, 6.2, 6.3, 6.4};
+        for (double ai : a) {
+            Scan s;
+            for (double bj : b) s.values.push_back(float(ai + bj));
+            d.scans.push_back(s);
+        }
+        // Window over points 1..3 (given in reverse order: normalised).
+        const auto m = meanProfiles(d, 6.32, 6.08);
+        QVERIFY(near(m.r1, 6.08) && near(m.r2, 6.32));
+        const double mb = (0.5 + 1.0 + 1.5) / 3.0, ma = (1.0 + 2.0 + 4.0) / 3.0;
+        for (int i = 0; i < 3; ++i) QVERIFY(near(m.ri[i], a[i] + mb));
+        QVERIFY(std::isnan(m.ti[0]) && std::isnan(m.ti[4]));
+        for (int j = 1; j <= 3; ++j) QVERIFY(near(m.ti[j], ma + b[j]));
+        QVERIFY(near(m.grand, ma + mb));
+
+        Dataset both = d;
+        subtractMeans(both, m, true, true);
+        for (const auto& s : both.scans)
+            for (int j = 1; j <= 3; ++j) QVERIFY(near(s.values[j], 0.0, 1e-5));
+        // Outside the window only the per-scan window mean is removed.
+        QVERIFY(near(both.scans[0].values[0], 1.0 + 0.0 - (1.0 + mb), 1e-5));
+
+        // Unset / equal limits = whole scan, same as the default.
+        const auto w = meanProfiles(d), z = meanProfiles(d, 0.0, 0.0), e = meanProfiles(d, 6.2, 6.2);
+        QVERIFY(w.ri == z.ri && w.ti == z.ti && w.ri == e.ri);
+        QVERIFY(near(w.grand, ma + 1.0));
+        QVERIFY(w.r1 == 0.0 && w.r2 == 0.0);
+    }
+
+    void meanProfilesNaN()
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        Dataset d;
+        d.radius = {6.0, 6.1, 6.2};
+        Scan s0, s1, s2;
+        s0.values = {1.f, nan, 3.f};
+        s1.values = {nan, nan, nan};
+        s2.values = {3.f, 5.f, 7.f};
+        d.scans = {s0, s1, s2};
+        const auto m = meanProfiles(d);
+        QVERIFY(near(m.ri[0], 2.0));
+        QVERIFY(std::isnan(m.ri[1]));
+        QVERIFY(near(m.ri[2], 5.0));
+        QVERIFY(near(m.ti[0], 2.0));
+        QVERIFY(near(m.ti[1], 5.0));
+        QVERIFY(near(m.ti[2], 5.0));
+        QVERIFY(near(m.grand, 19.0 / 5.0));
+
+        Dataset r = d;
+        subtractMeans(r, m, true, false);
+        QVERIFY(near(r.scans[0].values[0], -1.0));
+        QVERIFY(std::isnan(r.scans[0].values[1]));  // NaN point stays NaN
+        QVERIFY(near(r.scans[0].values[2], 1.0));
+        for (float v : r.scans[1].values) QVERIFY(std::isnan(v));  // all-NaN scan stays NaN
+
+        // Mismatched profile sizes: out-of-range terms are skipped, no crash.
+        MeanProfiles bad;
+        bad.ri = {1.0};
+        Dataset e = d;
+        subtractMeans(e, bad, true, true);
+        QVERIFY(near(e.scans[0].values[0], 0.0));
+        QVERIFY(near(e.scans[2].values[0], 3.0));  // unchanged
+        QVERIFY(meanProfiles(Dataset{}).ri.empty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestProcessing)

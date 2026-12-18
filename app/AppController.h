@@ -53,7 +53,7 @@ struct ChannelSettings {
 /// Processing options shared by all channels. Order of application: wavelength slice →
 /// dark current → absorbance vs. reference → noise → scan selection → reverse → spike
 /// filter → offset (air–air jitter correction for interference) → fringe jumps
-/// (interference only) → integration.
+/// (interference only) → mean removal → integration.
 struct ProcessingOptions {
     bool reverse = false;
     bool removeSpikes = false;
@@ -69,6 +69,11 @@ struct ProcessingOptions {
     bool integrate = false;
     double intR1 = 0.0, intR2 = 0.0;
     bool radialWeight = false;
+    bool removeRiMean = false;      ///< subtract the mean of each scan
+    bool removeTiMean = false;      ///< subtract the mean of each radius point over all scans
+    bool showRiMean = false;
+    bool showTiMean = false;
+    double meanR1 = 0.0, meanR2 = 0.0;  ///< radius window of the means; r2 <= r1 = whole scan
     Colormap::Kind colormap = Colormap::Viridis;
     bool applyTi = true, applyRi = true;
     bool spectrum = false;          ///< also compute spectra at a radius
@@ -99,6 +104,8 @@ class AppController : public QObject {
 
     Q_PROPERTY(ScanPlot* scanPlot READ scanPlot WRITE setScanPlot NOTIFY scanPlotChanged)
     Q_PROPERTY(ScanPlot* integralPlot READ integralPlot WRITE setIntegralPlot NOTIFY integralPlotChanged)
+    Q_PROPERTY(ScanPlot* riMeanPlot READ riMeanPlot WRITE setRiMeanPlot NOTIFY riMeanPlotChanged)
+    Q_PROPERTY(ScanPlot* tiMeanPlot READ tiMeanPlot WRITE setTiMeanPlot NOTIFY tiMeanPlotChanged)
     Q_PROPERTY(ScanPlot* spectrumPlot READ spectrumPlot WRITE setSpectrumPlot NOTIFY spectrumPlotChanged)
     // Run conditions of the current channel against time (one point per scan)
     Q_PROPERTY(ScanPlot* speedPlot READ speedPlot WRITE setSpeedPlot NOTIFY runPlotsChanged)
@@ -194,6 +201,12 @@ class AppController : public QObject {
     Q_PROPERTY(double intR1 MEMBER m_optIntR1 NOTIFY optionsChanged)
     Q_PROPERTY(double intR2 MEMBER m_optIntR2 NOTIFY optionsChanged)
     Q_PROPERTY(bool radialWeight MEMBER m_optRadialWeight NOTIFY optionsChanged)
+    Q_PROPERTY(bool removeRiMean MEMBER m_optRemoveRi NOTIFY optionsChanged)
+    Q_PROPERTY(bool removeTiMean MEMBER m_optRemoveTi NOTIFY optionsChanged)
+    Q_PROPERTY(bool showRiMean MEMBER m_optShowRi NOTIFY optionsChanged)
+    Q_PROPERTY(bool showTiMean MEMBER m_optShowTi NOTIFY optionsChanged)
+    Q_PROPERTY(double meanR1 MEMBER m_optMeanR1 NOTIFY optionsChanged)
+    Q_PROPERTY(double meanR2 MEMBER m_optMeanR2 NOTIFY optionsChanged)
     Q_PROPERTY(int colormap MEMBER m_optColormap NOTIFY optionsChanged)
     Q_PROPERTY(bool applyTiNoise MEMBER m_optApplyTi NOTIFY optionsChanged)
     Q_PROPERTY(bool applyRiNoise MEMBER m_optApplyRi NOTIFY optionsChanged)
@@ -234,7 +247,11 @@ public:
     ScanPlot* scanPlot() const { return m_scanPlot; }
     void setScanPlot(ScanPlot* p);
     ScanPlot* integralPlot() const { return m_integralPlot; }
+    ScanPlot* riMeanPlot() const { return m_riMeanPlot; }
+    ScanPlot* tiMeanPlot() const { return m_tiMeanPlot; }
     void setIntegralPlot(ScanPlot* p);
+    void setRiMeanPlot(ScanPlot* p);
+    void setTiMeanPlot(ScanPlot* p);
     ScanPlot* spectrumPlot() const { return m_spectrumPlot; }
     void setSpectrumPlot(ScanPlot* p);
     ScanPlot* speedPlot() const { return m_speedPlot; }
@@ -337,6 +354,8 @@ public:
     Q_INVOKABLE void stopLive();
     Q_INVOKABLE void closeAll();
     Q_INVOKABLE bool exportCsv(const QUrl& url);
+    /// Writes the RI mean (per scan) or the TI mean (per radius point) of the current view as CSV.
+    Q_INVOKABLE bool exportMeans(bool ti, const QUrl& url);
     /// Exports the processed data (all current processing options) as `format`
     /// (ExportFormat) to a file (CSV, Origin) or folder (Beckman, UltraScan). With
     /// `allWavelengths`, every `step`-th wavelength in [fromNm, toNm] is processed and
@@ -362,6 +381,8 @@ signals:
     void liveChanged();
     void scanPlotChanged();
     void integralPlotChanged();
+    void riMeanPlotChanged();
+    void tiMeanPlotChanged();
     void spectrumPlotChanged();
     void runPlotsChanged();
     void runConditionsChanged();
@@ -403,9 +424,18 @@ private:
         bool spectrumDeferred = false;  ///< spectra skipped while hidden (3D tab); keep the plot
         QString yLabel;     ///< value axis title (surface)
     };
+    /// RI and TI means of the data before their removal, with what the export needs.
+    struct MeanData {
+        std::vector<int> scanNumber;  ///< 1-based source scan number
+        std::vector<double> seconds, omega2t, ri;
+        std::vector<double> radius, ti;
+        QString corrections;  ///< processing in effect, for the export header
+        bool valid = false;
+    };
     struct Result {
         quint64 generation = 0;
-        PlotSeriesPtr scans, integral, spectrum;
+        PlotSeriesPtr scans, integral, spectrum, riMean, tiMean;
+        std::shared_ptr<const MeanData> means;
         SurfaceGridPtr surface;
         QString surfaceError;
         std::shared_ptr<const auc::Dataset> processed;
@@ -455,6 +485,9 @@ private:
     QTimer m_liveTimer;
     QPointer<ScanPlot> m_scanPlot;
     QPointer<ScanPlot> m_integralPlot;
+    QPointer<ScanPlot> m_riMeanPlot, m_tiMeanPlot;
+    std::shared_ptr<const MeanData> m_means;
+    QString m_meansInfo;  ///< runInfo() of the channel the means belong to
     QPointer<ScanPlot> m_spectrumPlot;
     QPointer<ScanPlot> m_speedPlot, m_temperaturePlot, m_omega2tPlot;
     QString m_runConditions;
@@ -490,6 +523,9 @@ private:
     bool m_optIntegrate = false;
     double m_optIntR1 = 0.0, m_optIntR2 = 0.0;
     bool m_optRadialWeight = false;
+    bool m_optRemoveRi = false, m_optRemoveTi = false;
+    bool m_optShowRi = false, m_optShowTi = false;
+    double m_optMeanR1 = 0.0, m_optMeanR2 = 0.0;
     int m_optColormap = Colormap::Viridis;
     bool m_optApplyTi = true;
     bool m_optApplyRi = true;
